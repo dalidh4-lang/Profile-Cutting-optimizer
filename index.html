@@ -1,0 +1,1918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Industrial Cutting Stock Optimizer</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React 18 & ReactDOM CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel Standalone for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- SheetJS (XLSX) CDN for Excel / CSV Import & Export -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom subtle scrollbars for dark industrial theme */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.7);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(51, 65, 85, 0.9);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(34, 211, 238, 0.55);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+    // =========================================================================
+    // CONSTANTS & DEFAULTS
+    // =========================================================================
+    const STORAGE_KEYS = {
+      STOCK: 'cutting_optimizer_stock_v3',
+      PARAMS: 'cutting_optimizer_params_v3',
+      LAST_SAVED: 'cutting_optimizer_last_saved_v3'
+    };
+
+    const DEFAULT_PARAMS = {
+      sawKerf: 5.0,
+      minScrap: 100.0,
+      profileFilter: 'ALL'
+    };
+
+    const DEFAULT_DEMAND = [
+      { id: 1, profile: 'ALU-6060', length: 1000, quantity: 1 }
+    ];
+
+    const DEFAULT_STOCK = [
+      { id: 1, profile: 'ALU-6060', length: 6000, quantity: 10 }
+    ];
+
+    // =========================================================================
+    // INLINE LUCIDE-STYLE SVG ICONS
+    // =========================================================================
+    const Icon = ({ name, className = 'w-4 h-4' }) => {
+      const props = {
+        className,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 2,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        viewBox: '0 0 24 24'
+      };
+      switch (name) {
+        case 'settings':
+          return (
+            <svg {...props}>
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          );
+        case 'barChart':
+          return (
+            <svg {...props}>
+              <line x1="18" y1="20" x2="18" y2="10" />
+              <line x1="12" y1="20" x2="12" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+          );
+        case 'pieChart':
+          return (
+            <svg {...props}>
+              <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+              <path d="M22 12A10 10 0 0 0 12 2v10z" />
+            </svg>
+          );
+        case 'play':
+          return (
+            <svg {...props}>
+              <polygon points="5 3 19 12 5 21 5 3" />
+            </svg>
+          );
+        case 'plus':
+          return (
+            <svg {...props}>
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          );
+        case 'trash':
+          return (
+            <svg {...props}>
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+          );
+        case 'upload':
+          return (
+            <svg {...props}>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          );
+        case 'download':
+          return (
+            <svg {...props}>
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          );
+        case 'rotateCcw':
+          return (
+            <svg {...props}>
+              <polyline points="1 4 1 10 7 10" />
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+          );
+        case 'check':
+          return (
+            <svg {...props}>
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          );
+        case 'alert':
+          return (
+            <svg {...props}>
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          );
+        case 'layers':
+          return (
+            <svg {...props}>
+              <polygon points="12 2 2 7 12 12 22 7 12 2" />
+              <polyline points="2 17 12 22 22 17" />
+              <polyline points="2 12 12 17 22 12" />
+            </svg>
+          );
+        case 'package':
+          return (
+            <svg {...props}>
+              <line x1="16.5" y1="9.4" x2="7.5" y2="4.21" />
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+              <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+          );
+        default:
+          return null;
+      }
+    };
+
+    // =========================================================================
+    // HELPER FUNCTIONS: PARSING, CONSOLIDATION, BAR ID FORMATTING
+    // =========================================================================
+    function normalizeHeader(str) {
+      return String(str ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    }
+
+    function parseNumericCell(val) {
+      if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+      let s = String(val ?? '').trim();
+      if (!s) return NaN;
+      // Strip units like mm, cm, pcs, etc.
+      s = s.replace(/\s*(mm|cm|m|pcs|pieces|bars|u)\b/gi, '').trim();
+      // Remove spaces used as thousands separators
+      s = s.replace(/\s+/g, '');
+      // Handle European decimal comma vs thousands comma
+      if (s.includes(',') && !s.includes('.')) {
+        s = s.replace(',', '.');
+      } else if (s.includes(',') && s.includes('.')) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+          s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+          s = s.replace(/,/g, '');
+        }
+      }
+      const num = parseFloat(s);
+      return Number.isFinite(num) ? num : NaN;
+    }
+
+    /**
+     * Consolidates rows by normalized (Profile, Length), summing quantities.
+     * Preserves first-seen profile casing and insertion order.
+     */
+    function consolidateRows(rows) {
+      const map = new Map();
+      rows.forEach((row) => {
+        const profileClean = String(row.profile ?? '').trim();
+        const lenNum = parseNumericCell(row.length);
+        const qtyNum = Math.round(parseNumericCell(row.quantity));
+        if (!profileClean || !Number.isFinite(lenNum) || lenNum <= 0 || !Number.isFinite(qtyNum) || qtyNum <= 0) {
+          return;
+        }
+        const key = `${profileClean.toUpperCase()}__${lenNum}`;
+        if (map.has(key)) {
+          map.get(key).quantity += qtyNum;
+        } else {
+          map.set(key, {
+            id: Date.now() + Math.floor(Math.random() * 1e9) + map.size,
+            profile: profileClean,
+            length: lenNum,
+            quantity: qtyNum
+          });
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    /**
+     * Parses a SheetJS worksheet into raw valid rows, then consolidates them.
+     */
+    function parseWorksheet(worksheet) {
+      const raw = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+      const nonEmpty = (raw || []).filter(
+        (r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== '')
+      );
+      if (nonEmpty.length === 0) return { rawCount: 0, rows: [] };
+
+      const firstNorm = nonEmpty[0].map(normalizeHeader);
+
+      const profileAliases = [
+        'profile', 'profile_ref', 'profil', 'profil_ref', 'ref', 'reference', 'code', 'article', 'designation'
+      ];
+      const lengthAliases = [
+        'length', 'cut_length', 'cut_length_mm', 'stock_length', 'stock_length_mm',
+        'longueur', 'longueur_mm', 'dim', 'dimension', 'taille', 'mm'
+      ];
+      const qtyAliases = [
+        'quantity', 'qty', 'qte', 'quantite', 'nb', 'nbre', 'nombre', 'bars_qty', 'count', 'pcs', 'pieces'
+      ];
+
+      const matchCol = (aliases) => {
+        // Exact match first
+        let idx = firstNorm.findIndex((h) => aliases.includes(h));
+        if (idx !== -1) return idx;
+        // Substring match fallback
+        return firstNorm.findIndex((h) => aliases.some((a) => h && (h.includes(a) || a.includes(h))));
+      };
+
+      let pIdx = matchCol(profileAliases);
+      let lIdx = matchCol(lengthAliases);
+      let qIdx = matchCol(qtyAliases);
+
+      let startRow = 1;
+      const hasAnyHeader = pIdx !== -1 || lIdx !== -1 || qIdx !== -1;
+
+      if (!hasAnyHeader) {
+        // Headerless fallback: [Profile, Length, Quantity]
+        pIdx = 0;
+        lIdx = 1;
+        qIdx = nonEmpty[0].length >= 3 ? 2 : -1;
+        startRow = 0;
+      } else {
+        if (pIdx === -1) pIdx = 0;
+        if (lIdx === -1) lIdx = pIdx === 0 ? 1 : 0;
+        // Note: if qIdx === -1, we intentionally default each row's quantity to 1
+      }
+
+      const rawValid = [];
+      for (let i = startRow; i < nonEmpty.length; i++) {
+        const r = nonEmpty[i];
+        const profile = String(r[pIdx] ?? '').trim();
+        const length = parseNumericCell(r[lIdx]);
+        let quantity = 1;
+        if (qIdx !== -1) {
+          const parsedQ = parseNumericCell(r[qIdx]);
+          quantity = Number.isFinite(parsedQ) ? Math.round(parsedQ) : NaN;
+        }
+        if (profile && Number.isFinite(length) && length > 0 && Number.isFinite(quantity) && quantity > 0) {
+          rawValid.push({ profile, length, quantity });
+        }
+      }
+
+      const consolidated = consolidateRows(rawValid);
+      return { rawCount: rawValid.length, rows: consolidated };
+    }
+
+    /**
+     * Compactly formats a list of Bar IDs like ["B0001","B0002","B0003","B0005"] -> "B0001–B0003, B0005"
+     */
+    function formatBarIdsCompact(barIds) {
+      if (!barIds || barIds.length === 0) return '';
+      if (barIds.length === 1) return barIds[0];
+      const nums = barIds
+        .map((id) => ({ id, n: parseInt(id.replace(/\D/g, ''), 10) }))
+        .sort((a, b) => a.n - b.n);
+
+      const ranges = [];
+      let start = nums[0];
+      let prev = nums[0];
+      for (let i = 1; i < nums.length; i++) {
+        if (nums[i].n === prev.n + 1) {
+          prev = nums[i];
+        } else {
+          ranges.push(start.id === prev.id ? start.id : `${start.id}–${prev.id}`);
+          start = nums[i];
+          prev = nums[i];
+        }
+      }
+      ranges.push(start.id === prev.id ? start.id : `${start.id}–${prev.id}`);
+      return ranges.join(', ');
+    }
+
+    // =========================================================================
+    // MAIN APPLICATION COMPONENT
+    // =========================================================================
+    function CuttingOptimizerApp() {
+      // Load persisted params & stock
+      const [params, setParams] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEYS.PARAMS);
+          if (saved) return { ...DEFAULT_PARAMS, ...JSON.parse(saved) };
+        } catch (e) {}
+        return { ...DEFAULT_PARAMS };
+      });
+
+      const [demand, setDemand] = useState(() =>
+        DEFAULT_DEMAND.map((r) => ({ ...r }))
+      );
+
+      const [stock, setStock] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEYS.STOCK);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (e) {}
+        return DEFAULT_STOCK.map((r) => ({ ...r }));
+      });
+
+      const [lastSaved, setLastSaved] = useState(() => {
+        try {
+          return localStorage.getItem(STORAGE_KEYS.LAST_SAVED) || '';
+        } catch (e) {
+          return '';
+        }
+      });
+
+      const [demandImportMode, setDemandImportMode] = useState('replace');
+      const [stockImportMode, setStockImportMode] = useState('merge');
+
+      const [activeTab, setActiveTab] = useState('input');
+      const [computing, setComputing] = useState(false);
+
+      // Results state
+      const [results, setResults] = useState(null); // individual bars
+      const [groupedResults, setGroupedResults] = useState(null); // grouped patterns
+      const [uniqueResultLengths, setUniqueResultLengths] = useState([]);
+      const [summary, setSummary] = useState(null);
+      const [groupIdentical, setGroupIdentical] = useState(true);
+
+      // Stock deduction state
+      const [deductionApplied, setDeductionApplied] = useState(false);
+      const [preDeductionSnapshot, setPreDeductionSnapshot] = useState(null);
+      const [returnRemnants, setReturnRemnants] = useState(false);
+
+      // UI feedback: Toasts & Confirm Modal
+      const [toasts, setToasts] = useState([]);
+      const [confirmModal, setConfirmModal] = useState(null);
+
+      // Refs for file inputs & keyboard auto-focus
+      const demandFileRef = useRef(null);
+      const stockFileRef = useRef(null);
+      const demandInputRefs = useRef({});
+      const stockInputRefs = useRef({});
+      const pendingFocusRef = useRef(null); // { table: 'demand'|'stock', id, field: 'length'|'profile' }
+
+      // Toast helper
+      const addToast = useCallback((message, type = 'info') => {
+        const id = Date.now() + Math.random();
+        setToasts((prev) => [...prev, { id, message, type }]);
+        setTimeout(() => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        }, 4800);
+      }, []);
+
+      // Auto-save stock & params to localStorage on every change
+      useEffect(() => {
+        try {
+          const timeStr = new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          });
+          localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(stock));
+          localStorage.setItem(STORAGE_KEYS.PARAMS, JSON.stringify(params));
+          localStorage.setItem(STORAGE_KEYS.LAST_SAVED, timeStr);
+          setLastSaved(timeStr);
+        } catch (err) {
+          console.error('localStorage save error:', err);
+        }
+      }, [stock, params]);
+
+      // Apply pending focus + smooth scroll after new row renders
+      useEffect(() => {
+        if (!pendingFocusRef.current) return;
+        const { table, id, field } = pendingFocusRef.current;
+        const refMap = table === 'demand' ? demandInputRefs.current : stockInputRefs.current;
+        const el = refMap[`${id}_${field}`];
+        if (el) {
+          el.focus();
+          if (typeof el.select === 'function') el.select();
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          pendingFocusRef.current = null;
+        }
+      }, [demand, stock]);
+
+      // =========================================================================
+      // ROW OPERATIONS & KEYBOARD NAVIGATION
+      // =========================================================================
+      const addRow = (table) => {
+        const list = table === 'demand' ? demand : stock;
+        const setList = table === 'demand' ? setDemand : setStock;
+        const lastProfile =
+          list.length > 0 && String(list[list.length - 1].profile || '').trim()
+            ? String(list[list.length - 1].profile).trim()
+            : 'ALU-6060';
+        const newId = Date.now() + Math.floor(Math.random() * 10000);
+        const newRow = { id: newId, profile: lastProfile, length: '', quantity: '' };
+        pendingFocusRef.current = { table, id: newId, field: 'length' };
+        setList([...list, newRow]);
+      };
+
+      const updateRow = (table, id, field, value) => {
+        const setList = table === 'demand' ? setDemand : setStock;
+        setList((prev) =>
+          prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
+        );
+      };
+
+      const deleteRow = (table, id) => {
+        const setList = table === 'demand' ? setDemand : setStock;
+        setList((prev) => prev.filter((row) => row.id !== id));
+      };
+
+      const handleQtyKeyDown = (e, table, idx, listLength) => {
+        const isLast = idx === listLength - 1;
+        if (isLast && ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter')) {
+          e.preventDefault();
+          addRow(table);
+        }
+      };
+
+      const handleInputFocus = (e) => {
+        if (typeof e.target.select === 'function') {
+          e.target.select();
+        }
+        e.target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+
+      // =========================================================================
+      // EXCEL / CSV IMPORT & EXPORT
+      // =========================================================================
+      const handleFileUpload = (e, targetTable) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+
+        if (typeof XLSX === 'undefined') {
+          addToast('SheetJS library failed to load. Please check your internet connection.', 'error');
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          try {
+            let workbook;
+            const isCsv = /\.csv$/i.test(file.name);
+
+            if (isCsv) {
+              // Decode text and handle semicolon-delimited CSV cleanly
+              let text = new TextDecoder('utf-8').decode(new Uint8Array(evt.target.result));
+              // Strip BOM if present
+              text = text.replace(/^\uFEFF/, '');
+              const firstLine = text.split(/\r?\n/)[0] || '';
+              const semicolonCount = (firstLine.match(/;/g) || []).length;
+              const commaCount = (firstLine.match(/,/g) || []).length;
+              if (semicolonCount > commaCount) {
+                // Convert semicolon delimiter to tab so SheetJS parses decimal commas safely
+                text = text.replace(/;/g, '\t');
+              }
+              workbook = XLSX.read(text, { type: 'string' });
+            } else {
+              workbook = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+            }
+
+            const sheetNames = workbook.SheetNames || [];
+            if (sheetNames.length === 0) {
+              addToast('The uploaded file contains no sheets.', 'warning');
+              return;
+            }
+
+            const chosenSheet =
+              (targetTable === 'demand' &&
+                sheetNames.find((n) => /demand|demande|cut|coupe|order/i.test(n))) ||
+              (targetTable === 'stock' &&
+                sheetNames.find((n) => /stock|inventory|inventaire|bar/i.test(n))) ||
+              sheetNames[0];
+
+            const { rawCount, rows: importedRows } = parseWorksheet(workbook.Sheets[chosenSheet]);
+
+            if (importedRows.length === 0) {
+              addToast('No valid rows found. Expected columns: Profile, Length, Quantity.', 'warning');
+              return;
+            }
+
+            const totalQty = importedRows.reduce((s, r) => s + r.quantity, 0);
+            const mode = targetTable === 'demand' ? demandImportMode : stockImportMode;
+
+            if (targetTable === 'demand') {
+              if (mode === 'replace') {
+                setDemand(importedRows);
+              } else {
+                setDemand((prev) => consolidateRows([...prev, ...importedRows]));
+              }
+            } else {
+              if (mode === 'replace') {
+                setStock(importedRows);
+              } else {
+                setStock((prev) => consolidateRows([...prev, ...importedRows]));
+              }
+            }
+
+            const consolidatedNote =
+              rawCount > importedRows.length ? ` (consolidated from ${rawCount} rows` : ` (`;
+            addToast(
+              `Imported ${importedRows.length} unique line${importedRows.length === 1 ? '' : 's'}${consolidatedNote}, total qty: ${totalQty}) into ${targetTable === 'demand' ? 'Cutting Demand' : 'Stock Inventory'}.`,
+              'success'
+            );
+          } catch (err) {
+            addToast('Import failed: ' + err.message, 'error');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      };
+
+      const downloadTemplateXlsx = () => {
+        if (typeof XLSX === 'undefined') return;
+        const wb = XLSX.utils.book_new();
+        const demandSheet = XLSX.utils.json_to_sheet([
+          { Profile: 'ALU-6060', 'Cut Length (mm)': 2450, Quantity: 10 },
+          { Profile: 'ALU-6060', 'Cut Length (mm)': 1200, Quantity: 15 }
+        ]);
+        const stockSheet = XLSX.utils.json_to_sheet([
+          { Profile: 'ALU-6060', 'Stock Length (mm)': 6000, Quantity: 25 },
+          { Profile: 'ALU-6060', 'Stock Length (mm)': 7000, Quantity: 10 }
+        ]);
+        XLSX.utils.book_append_sheet(wb, demandSheet, 'Demand');
+        XLSX.utils.book_append_sheet(wb, stockSheet, 'Stock');
+        XLSX.writeFile(wb, 'cutting_optimizer_template.xlsx');
+        addToast('Downloaded cutting_optimizer_template.xlsx', 'info');
+      };
+
+      const exportStockXlsx = () => {
+        if (typeof XLSX === 'undefined') return;
+        const wb = XLSX.utils.book_new();
+        const rows = stock.map((s) => ({
+          Profile: String(s.profile || '').trim(),
+          'Stock Length (mm)': Number(s.length) || 0,
+          Quantity: Number(s.quantity) || 0
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Stock');
+        XLSX.writeFile(wb, 'stock_inventory.xlsx');
+        addToast('Exported Stock Inventory to stock_inventory.xlsx', 'success');
+      };
+
+      const requestResetStock = () => {
+        setConfirmModal({
+          title: 'Reset Stock Inventory?',
+          message:
+            'This will replace your saved stock inventory with the single default row (ALU-6060, 6000mm, Qty 10).',
+          onConfirm: () => {
+            setStock(DEFAULT_STOCK.map((r) => ({ ...r })));
+            setConfirmModal(null);
+            addToast('Stock Inventory reset to default.', 'info');
+          }
+        });
+      };
+
+      // =========================================================================
+      // CORE OPTIMIZATION ENGINE (BEST-FIT DECREASING 1D)
+      // =========================================================================
+      const runOptimization = () => {
+        setComputing(true);
+
+        setTimeout(() => {
+          try {
+            const filterVal = String(params.profileFilter || 'ALL').trim();
+            const sawKerf = Number(params.sawKerf) || 0;
+            const minScrap = Number(params.minScrap) || 0;
+
+            // Validate & filter demand
+            const validDemand = demand
+              .map((d) => ({
+                ...d,
+                profile: String(d.profile || '').trim(),
+                length: Number(d.length),
+                quantity: parseInt(d.quantity, 10)
+              }))
+              .filter((d) => d.profile && d.length > 0 && Number.isInteger(d.quantity) && d.quantity > 0);
+
+            const filteredDemand =
+              filterVal.toUpperCase() === 'ALL'
+                ? validDemand
+                : validDemand.filter((d) => d.profile === filterVal);
+
+            if (filteredDemand.length === 0) {
+              throw new Error('No valid cutting demand rows found. Enter positive lengths and quantities.');
+            }
+
+            // Validate & filter stock
+            const validStock = stock
+              .map((s) => ({
+                ...s,
+                profile: String(s.profile || '').trim(),
+                length: Number(s.length),
+                quantity: parseInt(s.quantity, 10)
+              }))
+              .filter((s) => s.profile && s.length > 0 && Number.isInteger(s.quantity) && s.quantity > 0);
+
+            const filteredStock =
+              filterVal.toUpperCase() === 'ALL'
+                ? validStock
+                : validStock.filter((s) => s.profile === filterVal);
+
+            if (filteredStock.length === 0) {
+              throw new Error('No available stock inventory found for the selected profile filter.');
+            }
+
+            // Expand demand into individual pieces
+            const pieces = [];
+            let pieceCounter = 1;
+            filteredDemand.forEach((d) => {
+              for (let i = 0; i < d.quantity; i++) {
+                pieces.push({
+                  pieceId: `P${pieceCounter.toString().padStart(4, '0')}`,
+                  profileRef: d.profile,
+                  requiredLength: d.length,
+                  assignedBarId: null
+                });
+                pieceCounter++;
+              }
+            });
+
+            // Sort pieces descending (Best-Fit Decreasing)
+            pieces.sort((a, b) => b.requiredLength - a.requiredLength);
+
+            // Expand stock into individual bars
+            const stockInventory = [];
+            let barCounter = 1;
+            filteredStock.forEach((s) => {
+              for (let i = 0; i < s.quantity; i++) {
+                stockInventory.push({
+                  barId: `B${barCounter.toString().padStart(4, '0')}`,
+                  sourceStockId: s.id,
+                  profileRef: s.profile,
+                  stockLength: s.length,
+                  remainingCapacity: s.length,
+                  assignedPieces: [],
+                  inUse: false
+                });
+                barCounter++;
+              }
+            });
+
+            // Sort stock ascending (shortest bar first)
+            stockInventory.sort((a, b) => a.stockLength - b.stockLength);
+
+            // Best-Fit Decreasing assignment
+            const activeBars = [];
+
+            pieces.forEach((piece) => {
+              const requiredSpace = piece.requiredLength + sawKerf;
+
+              let bestIdx = null;
+              let bestCapacity = Infinity;
+              let bestLength = Infinity;
+
+              activeBars.forEach((bar, idx) => {
+                if (bar.remainingCapacity >= requiredSpace && bar.profileRef === piece.profileRef) {
+                  if (
+                    bar.remainingCapacity < bestCapacity ||
+                    (bar.remainingCapacity === bestCapacity && bar.stockLength < bestLength)
+                  ) {
+                    bestCapacity = bar.remainingCapacity;
+                    bestLength = bar.stockLength;
+                    bestIdx = idx;
+                  }
+                }
+              });
+
+              if (bestIdx !== null) {
+                activeBars[bestIdx].remainingCapacity -= requiredSpace;
+                activeBars[bestIdx].assignedPieces.push(piece);
+                piece.assignedBarId = activeBars[bestIdx].barId;
+              } else {
+                let newBar = null;
+                for (let bar of stockInventory) {
+                  if (!bar.inUse && bar.stockLength >= requiredSpace && bar.profileRef === piece.profileRef) {
+                    bar.inUse = true;
+                    newBar = bar;
+                    break;
+                  }
+                }
+
+                if (!newBar) {
+                  throw new Error(
+                    `Insufficient stock for profile "${piece.profileRef}": needed a bar of at least ${requiredSpace}mm (${piece.requiredLength}mm + ${sawKerf}mm kerf).`
+                  );
+                }
+
+                newBar.remainingCapacity -= requiredSpace;
+                newBar.assignedPieces.push(piece);
+                piece.assignedBarId = newBar.barId;
+                activeBars.push(newBar);
+              }
+            });
+
+            // Compile individual bar results
+            const compiledResults = activeBars.map((bar) => {
+              const usedLength = bar.stockLength - bar.remainingCapacity;
+              const scrap = bar.remainingCapacity;
+              const utilization = (usedLength / bar.stockLength) * 100;
+
+              const lengthCounts = {};
+              bar.assignedPieces.forEach((p) => {
+                lengthCounts[p.requiredLength] = (lengthCounts[p.requiredLength] || 0) + 1;
+              });
+
+              const sortedEntries = Object.entries(lengthCounts).sort((a, b) => Number(b[0]) - Number(a[0]));
+              const piecesDetail = sortedEntries.map(([len, cnt]) => `${cnt}x${len}mm`).join(' + ');
+
+              return {
+                barId: bar.barId,
+                sourceStockId: bar.sourceStockId,
+                profileRef: bar.profileRef,
+                stockLength: bar.stockLength,
+                usedLength,
+                scrap,
+                utilization,
+                lengthCounts,
+                piecesDetail,
+                belowThreshold: scrap > 0 && scrap < minScrap
+              };
+            });
+
+            // Build Grouped Pattern Results
+            const patternMap = new Map();
+            compiledResults.forEach((bar) => {
+              const sig = Object.entries(bar.lengthCounts)
+                .sort((a, b) => Number(b[0]) - Number(a[0]))
+                .map(([l, c]) => `${l}:${c}`)
+                .join('|');
+              const key = `${bar.profileRef}__${bar.stockLength}__${sig}`;
+              if (!patternMap.has(key)) {
+                patternMap.set(key, {
+                  profileRef: bar.profileRef,
+                  stockLength: bar.stockLength,
+                  usedLength: bar.usedLength,
+                  scrap: bar.scrap,
+                  utilization: bar.utilization,
+                  lengthCounts: { ...bar.lengthCounts },
+                  piecesDetail: bar.piecesDetail,
+                  belowThreshold: bar.belowThreshold,
+                  barIds: [bar.barId],
+                  barCount: 1
+                });
+              } else {
+                const existing = patternMap.get(key);
+                existing.barCount += 1;
+                existing.barIds.push(bar.barId);
+              }
+            });
+
+            const compiledPatterns = Array.from(patternMap.values()).map((pat, idx) => ({
+              ...pat,
+              patternId: `P${String(idx + 1).padStart(2, '0')}`,
+              barIdsLabel: formatBarIdsCompact(pat.barIds),
+              totalUsed: pat.usedLength * pat.barCount,
+              totalScrap: pat.scrap * pat.barCount
+            }));
+
+            // Unique demanded lengths present in results (descending)
+            const lenSet = new Set();
+            compiledResults.forEach((r) => {
+              Object.keys(r.lengthCounts).forEach((l) => lenSet.add(Number(l)));
+            });
+            const sortedUniqueLengths = Array.from(lenSet).sort((a, b) => b - a);
+
+            // Summary metrics
+            const totalMaterial = compiledResults.reduce((s, r) => s + r.stockLength, 0);
+            const totalUsed = compiledResults.reduce((s, r) => s + r.usedLength, 0);
+            const totalScrap = compiledResults.reduce((s, r) => s + r.scrap, 0);
+            const reusableBars = compiledResults.filter((r) => r.scrap >= minScrap && r.scrap > 0);
+            const reusableTotalLen = reusableBars.reduce((s, r) => s + r.scrap, 0);
+
+            // Per-profile & per-stock-length consumption breakdown
+            const consumptionMap = new Map();
+            compiledResults.forEach((r) => {
+              const key = `${r.profileRef}__${r.stockLength}`;
+              if (!consumptionMap.has(key)) {
+                consumptionMap.set(key, {
+                  profile: r.profileRef,
+                  stockLength: r.stockLength,
+                  barsUsed: 0,
+                  totalMaterial: 0,
+                  totalUsed: 0,
+                  totalScrap: 0
+                });
+              }
+              const entry = consumptionMap.get(key);
+              entry.barsUsed += 1;
+              entry.totalMaterial += r.stockLength;
+              entry.totalUsed += r.usedLength;
+              entry.totalScrap += r.scrap;
+            });
+
+            setResults(compiledResults);
+            setGroupedResults(compiledPatterns);
+            setUniqueResultLengths(sortedUniqueLengths);
+            setSummary({
+              totalBarsUsed: compiledResults.length,
+              uniquePatterns: compiledPatterns.length,
+              totalMaterialConsumed: totalMaterial,
+              totalUsedLength: totalUsed,
+              totalScrap,
+              globalYield: totalMaterial > 0 ? (totalUsed / totalMaterial) * 100 : 0,
+              averageUtilization:
+                compiledResults.length > 0
+                  ? compiledResults.reduce((s, r) => s + r.utilization, 0) / compiledResults.length
+                  : 0,
+              scrapRate: totalMaterial > 0 ? (totalScrap / totalMaterial) * 100 : 0,
+              barsBelowThreshold: compiledResults.filter((r) => r.belowThreshold).length,
+              reusableRemnantsCount: reusableBars.length,
+              reusableRemnantsLength: reusableTotalLen,
+              consumptionBreakdown: Array.from(consumptionMap.values())
+            });
+
+            setDeductionApplied(false);
+            setPreDeductionSnapshot(null);
+            setActiveTab('results');
+            addToast(
+              `Optimization complete: ${compiledPatterns.length} pattern${compiledPatterns.length === 1 ? '' : 's'} (${compiledResults.length} bars total, ${(totalMaterial > 0 ? (totalUsed / totalMaterial) * 100 : 0).toFixed(1)}% yield).`,
+              'success'
+            );
+          } catch (err) {
+            addToast('Optimization Error: ' + err.message, 'error');
+          } finally {
+            setComputing(false);
+          }
+        }, 60);
+      };
+
+      // =========================================================================
+      // STOCK DEDUCTION & UNDO
+      // =========================================================================
+      const reusableRemnants = useMemo(() => {
+        if (!results) return [];
+        const minScrap = Number(params.minScrap) || 0;
+        return results
+          .filter((r) => r.scrap >= minScrap && r.scrap > 0)
+          .map((r) => ({ profile: r.profileRef, length: Math.floor(r.scrap), quantity: 1 }))
+          .filter((rem) => rem.length > 0);
+      }, [results, params.minScrap]);
+
+      const applyStockDeduction = () => {
+        if (!results || deductionApplied) return;
+
+        // Snapshot current stock for 1-click undo
+        const snapshot = stock.map((s) => ({ ...s }));
+        setPreDeductionSnapshot(snapshot);
+
+        // Count consumed bars per sourceStockId
+        const usedById = new Map();
+        results.forEach((r) => {
+          usedById.set(r.sourceStockId, (usedById.get(r.sourceStockId) || 0) + 1);
+        });
+
+        let updatedStock = stock.map((s) => {
+          const used = usedById.get(s.id) || 0;
+          if (used > 0) {
+            return { ...s, quantity: Math.max(0, Number(s.quantity) - used) };
+          }
+          return { ...s };
+        });
+
+        let returnedCount = 0;
+        if (returnRemnants && reusableRemnants.length > 0) {
+          updatedStock = consolidateRows([...updatedStock, ...reusableRemnants]);
+          returnedCount = reusableRemnants.length;
+        }
+
+        setStock(updatedStock);
+        setDeductionApplied(true);
+
+        addToast(
+          returnedCount > 0
+            ? `Deducted ${results.length} bar(s) and returned ${returnedCount} reusable remnant(s) to stock.`
+            : `Deducted ${results.length} bar(s) from Stock Inventory.`,
+          'success'
+        );
+      };
+
+      const undoStockDeduction = () => {
+        if (!preDeductionSnapshot) return;
+        setStock(preDeductionSnapshot);
+        setPreDeductionSnapshot(null);
+        setDeductionApplied(false);
+        addToast('Stock deduction undone. Inventory restored.', 'info');
+      };
+
+      // =========================================================================
+      // RESULTS EXPORT (EXCEL .XLSX & CSV WITH UTF-8 BOM)
+      // =========================================================================
+      const exportResultsXlsx = () => {
+        if (!results || !groupedResults || typeof XLSX === 'undefined') return;
+        const wb = XLSX.utils.book_new();
+
+        const planRows = groupIdentical
+          ? groupedResults.map((p) => {
+              const obj = {
+                Pattern_ID: p.patternId,
+                Profile: p.profileRef,
+                'Stock (mm)': p.stockLength,
+                Bars_Qty: p.barCount,
+                Bar_IDs: p.barIdsLabel
+              };
+              uniqueResultLengths.forEach((len) => {
+                obj[`${len}mm`] = p.lengthCounts[len] || 0;
+              });
+              obj['Used/Bar (mm)'] = Number(p.usedLength.toFixed(2));
+              obj['Scrap/Bar (mm)'] = Number(p.scrap.toFixed(2));
+              obj['Total Scrap (mm)'] = Number(p.totalScrap.toFixed(2));
+              obj['Util (%)'] = Number(p.utilization.toFixed(2));
+              obj['Pieces_Detail'] = p.piecesDetail;
+              return obj;
+            })
+          : results.map((r) => {
+              const obj = {
+                Bar_ID: r.barId,
+                Profile: r.profileRef,
+                'Stock (mm)': r.stockLength
+              };
+              uniqueResultLengths.forEach((len) => {
+                obj[`${len}mm`] = r.lengthCounts[len] || 0;
+              });
+              obj['Used (mm)'] = Number(r.usedLength.toFixed(2));
+              obj['Scrap (mm)'] = Number(r.scrap.toFixed(2));
+              obj['Util (%)'] = Number(r.utilization.toFixed(2));
+              obj['Pieces_Detail'] = r.piecesDetail;
+              return obj;
+            });
+
+        const summaryRows = [
+          { Metric: 'Total Bars Used', Value: summary.totalBarsUsed },
+          { Metric: 'Unique Cutting Patterns', Value: summary.uniquePatterns },
+          { Metric: 'Material Consumed (mm)', Value: Number(summary.totalMaterialConsumed.toFixed(2)) },
+          { Metric: 'Used Length (mm)', Value: Number(summary.totalUsedLength.toFixed(2)) },
+          { Metric: 'Total Scrap (mm)', Value: Number(summary.totalScrap.toFixed(2)) },
+          { Metric: 'Global Yield (%)', Value: Number(summary.globalYield.toFixed(2)) },
+          { Metric: 'Average Utilization (%)', Value: Number(summary.averageUtilization.toFixed(2)) },
+          { Metric: 'Scrap Rate (%)', Value: Number(summary.scrapRate.toFixed(2)) },
+          { Metric: 'Bars Below Threshold', Value: summary.barsBelowThreshold },
+          { Metric: 'Reusable Remnants Count', Value: summary.reusableRemnantsCount }
+        ];
+
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(planRows), 'Cutting_Plan');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+        XLSX.writeFile(wb, 'cutting_plan.xlsx');
+        addToast('Exported Cutting_Plan & Summary to cutting_plan.xlsx', 'success');
+      };
+
+      const exportResultsCsv = () => {
+        if (!results || !groupedResults) return;
+        let csv = '';
+        if (groupIdentical) {
+          csv = 'Pattern_ID,Profile,Stock_Length_mm,Bars_Qty,Bar_IDs,Used_Per_Bar_mm,Scrap_Per_Bar_mm,Total_Scrap_mm,Utilization_%,Pieces_Detail\n';
+          groupedResults.forEach((p) => {
+            csv += `${p.patternId},"${p.profileRef}",${p.stockLength},${p.barCount},"${p.barIdsLabel}",${p.usedLength.toFixed(2)},${p.scrap.toFixed(2)},${p.totalScrap.toFixed(2)},${p.utilization.toFixed(2)},"${p.piecesDetail}"\n`;
+          });
+        } else {
+          csv = 'Bar_ID,Profile,Stock_Length_mm,Used_Length_mm,Scrap_mm,Utilization_%,Pieces_Detail\n';
+          results.forEach((r) => {
+            csv += `${r.barId},"${r.profileRef}",${r.stockLength},${r.usedLength.toFixed(2)},${r.scrap.toFixed(2)},${r.utilization.toFixed(2)},"${r.piecesDetail}"\n`;
+          });
+        }
+        // UTF-8 with BOM for clean Excel opening
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'cutting_plan.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+        addToast('Exported cutting_plan.csv', 'info');
+      };
+
+      // =========================================================================
+      // RENDER
+      // =========================================================================
+      return (
+        <div className="min-h-screen p-4 sm:p-6">
+          {/* Hidden File Inputs */}
+          <input
+            ref={demandFileRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => handleFileUpload(e, 'demand')}
+          />
+          <input
+            ref={stockFileRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => handleFileUpload(e, 'stock')}
+          />
+
+          {/* Toast Notifications */}
+          <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full pointer-events-none px-4 sm:px-0">
+            {toasts.map((t) => {
+              const styleMap = {
+                success: 'bg-emerald-900/95 border-emerald-500/60 text-emerald-100',
+                error: 'bg-red-900/95 border-red-500/60 text-red-100',
+                warning: 'bg-amber-900/95 border-amber-500/60 text-amber-100',
+                info: 'bg-slate-800/95 border-cyan-500/60 text-slate-100'
+              };
+              return (
+                <div
+                  key={t.id}
+                  className={`pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-sm flex items-center justify-between gap-3 ${styleMap[t.type] || styleMap.info}`}
+                >
+                  <span>{t.message}</span>
+                  <button
+                    onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+                    className="text-white/70 hover:text-white font-bold text-lg leading-none"
+                  >
+                    &times;
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Confirmation Modal */}
+          {confirmModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+              <div className="bg-slate-800 border border-slate-700 rounded-xl max-w-md w-full p-6 shadow-2xl">
+                <div className="flex items-start gap-3 mb-4">
+                  <div className="p-2 rounded-lg bg-orange-500/20 text-orange-400 shrink-0">
+                    <Icon name="alert" className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">{confirmModal.title}</h3>
+                    <p className="text-sm text-slate-300 mt-1">{confirmModal.message}</p>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-3 mt-6">
+                  <button
+                    onClick={() => setConfirmModal(null)}
+                    className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={confirmModal.onConfirm}
+                    className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium transition-colors"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Main Container */}
+          <div className="max-w-7xl mx-auto">
+            {/* Header */}
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <h1 className="text-3xl sm:text-4xl font-bold mb-1.5 bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent">
+                  Industrial Cutting Stock Optimizer
+                </h1>
+                <p className="text-slate-300 text-sm sm:text-base">
+                  Best-Fit Decreasing Heuristic for 1D Linear Profiles
+                </p>
+              </div>
+            </div>
+
+            {/* Navigation Tabs */}
+            <div className="flex gap-2 mb-6 border-b border-slate-700 overflow-x-auto">
+              {[
+                { key: 'input', label: 'INPUT', icon: 'settings' },
+                { key: 'results', label: 'RESULTS', icon: 'barChart', badge: results ? results.length : null },
+                { key: 'summary', label: 'SUMMARY', icon: 'pieChart' }
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-5 py-3 font-medium transition-all flex items-center gap-2 whitespace-nowrap ${
+                    activeTab === tab.key
+                      ? 'text-cyan-400 border-b-2 border-cyan-400'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon name={tab.icon} className="w-4 h-4" />
+                  <span>{tab.label}</span>
+                  {tab.badge !== null && tab.badge !== undefined && (
+                    <span className="ml-1 px-2 py-0.5 text-xs rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-semibold">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {/* ==================== INPUT TAB ==================== */}
+            {activeTab === 'input' && (
+              <div className="space-y-6">
+                {/* Optimization Parameters */}
+                <div className="bg-slate-800/60 backdrop-blur rounded-xl p-5 sm:p-6 border border-slate-700">
+                  <h2 className="text-xl font-semibold mb-4 text-cyan-400">Optimization Parameters</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-sm text-slate-300 mb-1.5">Saw Kerf (mm)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        value={params.sawKerf}
+                        onChange={(e) => setParams({ ...params, sawKerf: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-slate-300 mb-1.5">Min Scrap Threshold (mm)</label>
+                      <input
+                        type="number"
+                        step="10"
+                        min="0"
+                        value={params.minScrap}
+                        onChange={(e) => setParams({ ...params, minScrap: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-slate-300 mb-1.5">Profile Filter</label>
+                      <input
+                        type="text"
+                        value={params.profileFilter}
+                        onChange={(e) => setParams({ ...params, profileFilter: e.target.value })}
+                        placeholder="ALL"
+                        className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cutting Demand Card */}
+                <div className="bg-slate-800/60 backdrop-blur rounded-xl p-5 sm:p-6 border border-slate-700">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h2 className="text-xl font-semibold text-cyan-400">Cutting Demand</h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Duplicate (Profile, Length) rows are automatically consolidated on Excel/CSV import
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center bg-slate-900/70 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                        <span className="text-slate-400 mr-2">Import:</span>
+                        <select
+                          value={demandImportMode}
+                          onChange={(e) => setDemandImportMode(e.target.value)}
+                          className="bg-transparent text-cyan-300 font-medium focus:outline-none cursor-pointer"
+                        >
+                          <option value="replace" className="bg-slate-800 text-white">Replace</option>
+                          <option value="merge" className="bg-slate-800 text-white">Add &amp; Merge</option>
+                        </select>
+                      </div>
+                      <button
+                        onClick={downloadTemplateXlsx}
+                        className="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 border border-slate-600 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="download" className="w-4 h-4 text-cyan-400" />
+                        Template (.xlsx)
+                      </button>
+                      <button
+                        onClick={() => demandFileRef.current?.click()}
+                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="upload" className="w-4 h-4" />
+                        Upload Excel / CSV
+                      </button>
+                      <button
+                        onClick={() => addRow('demand')}
+                        className="flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="plus" className="w-4 h-4" />
+                        Add Row
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-[420px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-700/70">
+                    <table className="w-full min-w-[500px]">
+                      <thead className="sticky top-0 bg-slate-900 z-10">
+                        <tr className="text-left text-slate-400 text-xs uppercase tracking-wider border-b border-slate-700">
+                          <th className="py-2.5 px-3">Profile Ref</th>
+                          <th className="py-2.5 px-3">Cut Length (mm)</th>
+                          <th className="py-2.5 px-3">Quantity</th>
+                          <th className="py-2.5 px-3 w-12"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {demand.length === 0 ? (
+                          <tr>
+                            <td colSpan="4" className="py-6 text-center text-slate-400 text-sm">
+                              No demand rows. Click "+ Add Row" or "Upload Excel / CSV".
+                            </td>
+                          </tr>
+                        ) : (
+                          demand.map((d, idx) => (
+                            <tr key={d.id} className="border-b border-slate-700/50 hover:bg-slate-700/20">
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (demandInputRefs.current[`${d.id}_profile`] = el)}
+                                  type="text"
+                                  value={d.profile}
+                                  onFocus={handleInputFocus}
+                                  onChange={(e) => updateRow('demand', d.id, 'profile', e.target.value)}
+                                  placeholder="e.g. ALU-6060"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (demandInputRefs.current[`${d.id}_length`] = el)}
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={d.length}
+                                  onFocus={handleInputFocus}
+                                  onChange={(e) =>
+                                    updateRow(
+                                      'demand',
+                                      d.id,
+                                      'length',
+                                      e.target.value === '' ? '' : parseFloat(e.target.value)
+                                    )
+                                  }
+                                  placeholder="mm"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (demandInputRefs.current[`${d.id}_quantity`] = el)}
+                                  type="number"
+                                  min="1"
+                                  value={d.quantity}
+                                  onFocus={handleInputFocus}
+                                  onKeyDown={(e) => handleQtyKeyDown(e, 'demand', idx, demand.length)}
+                                  onChange={(e) =>
+                                    updateRow(
+                                      'demand',
+                                      d.id,
+                                      'quantity',
+                                      e.target.value === '' ? '' : parseInt(e.target.value, 10)
+                                    )
+                                  }
+                                  placeholder="Qty"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3 text-right">
+                                <button
+                                  tabIndex={-1}
+                                  onClick={() => deleteRow('demand', d.id)}
+                                  className="text-red-400 hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
+                                  title="Delete row"
+                                >
+                                  <Icon name="trash" className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2.5">
+                    Tip: Press <kbd className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200 font-mono">Tab</kbd> on Qty in the last row to add a new line with the same profile. Use <kbd className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200 font-mono">Shift+Tab</kbd> to change profile.
+                  </p>
+                </div>
+
+                {/* Stock Inventory Card */}
+                <div className="bg-slate-800/60 backdrop-blur rounded-xl p-5 sm:p-6 border border-slate-700">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="text-xl font-semibold text-cyan-400">Stock Inventory</h2>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/70 border border-slate-700 text-xs text-slate-300">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        {lastSaved ? `Auto-saved at ${lastSaved}` : 'Auto-saved'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center bg-slate-900/70 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                        <span className="text-slate-400 mr-2">Import:</span>
+                        <select
+                          value={stockImportMode}
+                          onChange={(e) => setStockImportMode(e.target.value)}
+                          className="bg-transparent text-cyan-300 font-medium focus:outline-none cursor-pointer"
+                        >
+                          <option value="merge" className="bg-slate-800 text-white">Add &amp; Merge</option>
+                          <option value="replace" className="bg-slate-800 text-white">Replace</option>
+                        </select>
+                      </div>
+                      <button
+                        onClick={() => stockFileRef.current?.click()}
+                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="upload" className="w-4 h-4" />
+                        Upload Excel / CSV
+                      </button>
+                      <button
+                        onClick={exportStockXlsx}
+                        className="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 border border-slate-600 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="download" className="w-4 h-4 text-cyan-400" />
+                        Export Stock (.xlsx)
+                      </button>
+                      <button
+                        onClick={requestResetStock}
+                        className="flex items-center gap-1.5 bg-slate-700 hover:bg-red-600/80 border border-slate-600 hover:border-red-500 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="rotateCcw" className="w-4 h-4" />
+                        Reset Stock
+                      </button>
+                      <button
+                        onClick={() => addRow('stock')}
+                        className="flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors"
+                      >
+                        <Icon name="plus" className="w-4 h-4" />
+                        Add Row
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-[420px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-700/70">
+                    <table className="w-full min-w-[500px]">
+                      <thead className="sticky top-0 bg-slate-900 z-10">
+                        <tr className="text-left text-slate-400 text-xs uppercase tracking-wider border-b border-slate-700">
+                          <th className="py-2.5 px-3">Profile Ref</th>
+                          <th className="py-2.5 px-3">Stock Length (mm)</th>
+                          <th className="py-2.5 px-3">Quantity</th>
+                          <th className="py-2.5 px-3 w-12"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stock.length === 0 ? (
+                          <tr>
+                            <td colSpan="4" className="py-6 text-center text-slate-400 text-sm">
+                              No stock rows. Click "+ Add Row" or "Upload Excel / CSV".
+                            </td>
+                          </tr>
+                        ) : (
+                          stock.map((s, idx) => (
+                            <tr key={s.id} className="border-b border-slate-700/50 hover:bg-slate-700/20">
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (stockInputRefs.current[`${s.id}_profile`] = el)}
+                                  type="text"
+                                  value={s.profile}
+                                  onFocus={handleInputFocus}
+                                  onChange={(e) => updateRow('stock', s.id, 'profile', e.target.value)}
+                                  placeholder="e.g. ALU-6060"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (stockInputRefs.current[`${s.id}_length`] = el)}
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={s.length}
+                                  onFocus={handleInputFocus}
+                                  onChange={(e) =>
+                                    updateRow(
+                                      'stock',
+                                      s.id,
+                                      'length',
+                                      e.target.value === '' ? '' : parseFloat(e.target.value)
+                                    )
+                                  }
+                                  placeholder="mm"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3">
+                                <input
+                                  ref={(el) => (stockInputRefs.current[`${s.id}_quantity`] = el)}
+                                  type="number"
+                                  min="0"
+                                  value={s.quantity}
+                                  onFocus={handleInputFocus}
+                                  onKeyDown={(e) => handleQtyKeyDown(e, 'stock', idx, stock.length)}
+                                  onChange={(e) =>
+                                    updateRow(
+                                      'stock',
+                                      s.id,
+                                      'quantity',
+                                      e.target.value === '' ? '' : parseInt(e.target.value, 10)
+                                    )
+                                  }
+                                  placeholder="Qty"
+                                  className="w-full bg-slate-700/80 border border-slate-600 rounded-lg px-3 py-1.5 text-white text-sm focus:outline-none focus:border-cyan-400"
+                                />
+                              </td>
+                              <td className="py-2 px-3 text-right">
+                                <button
+                                  tabIndex={-1}
+                                  onClick={() => deleteRow('stock', s.id)}
+                                  className="text-red-400 hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
+                                  title="Delete row"
+                                >
+                                  <Icon name="trash" className="w-4 h-4" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2.5">
+                    Tip: Press <kbd className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200 font-mono">Tab</kbd> on Qty in the last row to add a new line with the same profile. Use <kbd className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-200 font-mono">Shift+Tab</kbd> to change profile.
+                  </p>
+                </div>
+
+                {/* Run Optimization Button */}
+                <button
+                  onClick={runOptimization}
+                  disabled={computing}
+                  className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-700 hover:to-blue-700 disabled:from-slate-600 disabled:to-slate-700 py-4 rounded-xl font-semibold text-lg flex items-center justify-center gap-3 transition-all shadow-lg"
+                >
+                  {computing ? (
+                    <>
+                      <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div>
+                      <span>Computing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="play" className="w-5 h-5" />
+                      <span>Run Optimization</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* ==================== RESULTS TAB ==================== */}
+            {activeTab === 'results' && (
+              <div className="space-y-5">
+                {!results ? (
+                  <div className="text-center py-16 text-slate-400 bg-slate-800/40 rounded-xl border border-slate-700/60">
+                    <Icon name="barChart" className="w-16 h-16 mx-auto mb-4 opacity-40" />
+                    <p className="text-lg">No results yet. Run optimization first.</p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Update Stock Inventory Banner */}
+                    <div className="bg-slate-800/70 backdrop-blur rounded-xl p-5 border border-cyan-500/40 shadow-lg">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1.5 rounded-lg bg-cyan-500/20 text-cyan-400">
+                              <Icon name="package" className="w-5 h-5" />
+                            </span>
+                            <h3 className="text-lg font-semibold text-white">Update Stock Inventory</h3>
+                            {deductionApplied && (
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                Stock Updated ✓
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2 text-sm">
+                            {summary?.consumptionBreakdown.map((item, idx) => (
+                              <span
+                                key={idx}
+                                className="px-2.5 py-1 rounded-lg bg-slate-900/70 border border-slate-700 text-cyan-300 font-medium"
+                              >
+                                {item.profile} · {item.stockLength}mm: <span className="text-orange-300">-{item.barsUsed} bar{item.barsUsed === 1 ? '' : 's'}</span>
+                              </span>
+                            ))}
+                          </div>
+                          <label className="inline-flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={returnRemnants}
+                              disabled={deductionApplied || reusableRemnants.length === 0}
+                              onChange={(e) => setReturnRemnants(e.target.checked)}
+                              className="w-4 h-4 rounded border-slate-600 bg-slate-700 text-cyan-500 cursor-pointer"
+                            />
+                            <span>
+                              Return {reusableRemnants.length} reusable remnant(s) (&ge; {params.minScrap}mm) back to stock
+                            </span>
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            onClick={applyStockDeduction}
+                            disabled={deductionApplied}
+                            className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-slate-600 disabled:to-slate-700 disabled:cursor-not-allowed px-5 py-2.5 rounded-lg font-semibold text-sm transition-all shadow"
+                          >
+                            <Icon name="check" className="w-4 h-4" />
+                            <span>{deductionApplied ? 'Stock Updated ✓' : 'Apply & Deduct from Stock'}</span>
+                          </button>
+                          {deductionApplied && (
+                            <button
+                              onClick={undoStockDeduction}
+                              className="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 border border-slate-500 px-4 py-2.5 rounded-lg font-medium text-sm transition-colors"
+                            >
+                              <Icon name="rotateCcw" className="w-4 h-4 text-orange-400" />
+                              <span>Undo Deduction</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Results Header: Group Toggle + Export Buttons */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <h2 className="text-2xl font-semibold text-cyan-400">Cutting Plan</h2>
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer bg-slate-800/70 border border-slate-700 px-3.5 py-1.5 rounded-lg select-none">
+                          <input
+                            type="checkbox"
+                            checked={groupIdentical}
+                            onChange={(e) => setGroupIdentical(e.target.checked)}
+                            className="w-4 h-4 accent-cyan-500 cursor-pointer"
+                          />
+                          <Icon name="layers" className="w-4 h-4 text-cyan-400" />
+                          <span className="text-sm font-medium text-slate-200">Group Identical Bars</span>
+                          <span className="text-xs text-cyan-300 bg-cyan-950/70 px-2 py-0.5 rounded-md border border-cyan-500/30">
+                            {groupedResults.length} patterns ({results.length} bars total)
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          onClick={exportResultsXlsx}
+                          className="flex items-center gap-2 bg-green-600 hover:bg-green-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow"
+                        >
+                          <Icon name="download" className="w-4 h-4" />
+                          Export Excel (.xlsx)
+                        </button>
+                        <button
+                          onClick={exportResultsCsv}
+                          className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 border border-slate-600 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                        >
+                          <Icon name="download" className="w-4 h-4 text-cyan-400" />
+                          Export CSV
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Cutting Plan Table */}
+                    <div className="bg-slate-800/60 backdrop-blur rounded-xl border border-slate-700 overflow-x-auto">
+                      {groupIdentical ? (
+                        <table className="w-full text-sm">
+                          <thead className="bg-slate-900/70">
+                            <tr className="text-left text-slate-300 border-b border-slate-700">
+                              <th className="px-4 py-3 font-semibold">Pattern</th>
+                              <th className="px-4 py-3 font-semibold">Profile</th>
+                              <th className="px-4 py-3 font-semibold">Stock (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-center">Bars Qty</th>
+                              {uniqueResultLengths.map((len) => (
+                                <th key={len} className="px-4 py-3 font-semibold text-center bg-cyan-900/20">
+                                  {len}mm
+                                </th>
+                              ))}
+                              <th className="px-4 py-3 font-semibold text-right">Used/Bar (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-right">Scrap/Bar (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-right">Total Scrap (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-right">Util. %</th>
+                              <th className="px-4 py-3 font-semibold text-center">Flag</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groupedResults.map((pat) => (
+                              <tr key={pat.patternId} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
+                                <td className="px-4 py-3">
+                                  <div className="font-mono font-semibold text-cyan-300">{pat.patternId}</div>
+                                  <div className="text-[11px] text-slate-400 font-mono">{pat.barIdsLabel}</div>
+                                </td>
+                                <td className="px-4 py-3 font-medium">{pat.profileRef}</td>
+                                <td className="px-4 py-3">{pat.stockLength}</td>
+                                <td className="px-4 py-3 text-center">
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold">
+                                    &times;{pat.barCount}
+                                  </span>
+                                </td>
+                                {uniqueResultLengths.map((len) => (
+                                  <td key={len} className="px-4 py-3 text-center bg-cyan-900/10">
+                                    <span className={`font-semibold ${pat.lengthCounts[len] ? 'text-white' : 'text-slate-600'}`}>
+                                      {pat.lengthCounts[len] || '-'}
+                                    </span>
+                                  </td>
+                                ))}
+                                <td className="px-4 py-3 text-right font-semibold">{pat.usedLength.toFixed(0)}</td>
+                                <td className="px-4 py-3 text-right">
+                                  <span className={pat.belowThreshold ? 'text-orange-400 font-semibold' : ''}>
+                                    {pat.scrap.toFixed(0)}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-right text-orange-300 font-medium">
+                                  {pat.totalScrap.toFixed(0)}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <span
+                                    className={`font-bold ${
+                                      pat.utilization >= 90
+                                        ? 'text-green-400'
+                                        : pat.utilization >= 75
+                                        ? 'text-yellow-400'
+                                        : 'text-orange-400'
+                                    }`}
+                                  >
+                                    {pat.utilization.toFixed(1)}%
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-center">
+                                  {pat.belowThreshold && (
+                                    <Icon name="alert" className="w-4 h-4 text-orange-400 inline" />
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot className="bg-slate-900/70 border-t-2 border-slate-600">
+                            <tr className="font-semibold text-slate-200">
+                              <td colSpan="3" className="px-4 py-3">TOTALS</td>
+                              <td className="px-4 py-3 text-center text-cyan-300 font-bold">{summary.totalBarsUsed}</td>
+                              {uniqueResultLengths.map((len) => {
+                                const totalPcs = groupedResults.reduce(
+                                  (sum, p) => sum + (p.lengthCounts[len] || 0) * p.barCount,
+                                  0
+                                );
+                                return (
+                                  <td key={len} className="px-4 py-3 text-center bg-cyan-900/20 text-cyan-300 font-bold">
+                                    {totalPcs}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-4 py-3 text-right text-cyan-300">
+                                {summary.totalUsedLength.toFixed(0)}
+                              </td>
+                              <td className="px-4 py-3 text-right text-slate-400">—</td>
+                              <td className="px-4 py-3 text-right text-orange-400">
+                                {summary.totalScrap.toFixed(0)}
+                              </td>
+                              <td className="px-4 py-3 text-right text-green-400">
+                                {summary.globalYield.toFixed(1)}%
+                              </td>
+                              <td></td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      ) : (
+                        <table className="w-full text-sm">
+                          <thead className="bg-slate-900/70">
+                            <tr className="text-left text-slate-300 border-b border-slate-700">
+                              <th className="px-4 py-3 font-semibold">Bar ID</th>
+                              <th className="px-4 py-3 font-semibold">Profile</th>
+                              <th className="px-4 py-3 font-semibold">Stock (mm)</th>
+                              {uniqueResultLengths.map((len) => (
+                                <th key={len} className="px-4 py-3 font-semibold text-center bg-cyan-900/20">
+                                  {len}mm
+                                </th>
+                              ))}
+                              <th className="px-4 py-3 font-semibold text-right">Used (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-right">Scrap (mm)</th>
+                              <th className="px-4 py-3 font-semibold text-right">Util. %</th>
+                              <th className="px-4 py-3 font-semibold text-center">Flag</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {results.map((r) => (
+                              <tr key={r.barId} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
+                                <td className="px-4 py-3 font-mono text-cyan-300">{r.barId}</td>
+                                <td className="px-4 py-3">{r.profileRef}</td>
+                                <td className="px-4 py-3">{r.stockLength}</td>
+                                {uniqueResultLengths.map((len) => (
+                                  <td key={len} className="px-4 py-3 text-center bg-cyan-900/10">
+                                    <span className={`font-semibold ${r.lengthCounts[len] ? 'text-white' : 'text-slate-600'}`}>
+                                      {r.lengthCounts[len] || '-'}
+                                    </span>
+                                  </td>
+                                ))}
+                                <td className="px-4 py-3 text-right font-semibold">{r.usedLength.toFixed(0)}</td>
+                                <td className="px-4 py-3 text-right">
+                                  <span className={r.belowThreshold ? 'text-orange-400 font-semibold' : ''}>
+                                    {r.scrap.toFixed(0)}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <span
+                                    className={`font-bold ${
+                                      r.utilization >= 90
+                                        ? 'text-green-400'
+                                        : r.utilization >= 75
+                                        ? 'text-yellow-400'
+                                        : 'text-orange-400'
+                                    }`}
+                                  >
+                                    {r.utilization.toFixed(1)}%
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-center">
+                                  {r.belowThreshold && (
+                                    <Icon name="alert" className="w-4 h-4 text-orange-400 inline" />
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot className="bg-slate-900/70 border-t-2 border-slate-600">
+                            <tr className="font-semibold text-slate-200">
+                              <td colSpan="3" className="px-4 py-3">TOTALS ({results.length} bars)</td>
+                              {uniqueResultLengths.map((len) => {
+                                const totalPcs = results.reduce((s, r) => s + (r.lengthCounts[len] || 0), 0);
+                                return (
+                                  <td key={len} className="px-4 py-3 text-center bg-cyan-900/20 text-cyan-300 font-bold">
+                                    {totalPcs}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-4 py-3 text-right text-cyan-300">{summary.totalUsedLength.toFixed(0)}</td>
+                              <td className="px-4 py-3 text-right text-orange-400">{summary.totalScrap.toFixed(0)}</td>
+                              <td className="px-4 py-3 text-right text-green-400">{summary.globalYield.toFixed(1)}%</td>
+                              <td></td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      )}
+                    </div>
+
+                    <div className="text-sm text-slate-400 space-y-1">
+                      <p>💡 <strong className="text-slate-300">Reading the table:</strong> Each length column shows the number of pieces cut per bar; the TOTALS row shows total pieces across all bars.</p>
+                      <p>⚠️ Orange scrap values indicate waste below the minimum scrap threshold ({params.minScrap}mm).</p>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* ==================== SUMMARY TAB ==================== */}
+            {activeTab === 'summary' && (
+              <div className="space-y-6">
+                {!summary ? (
+                  <div className="text-center py-16 text-slate-400 bg-slate-800/40 rounded-xl border border-slate-700/60">
+                    <Icon name="pieChart" className="w-16 h-16 mx-auto mb-4 opacity-40" />
+                    <p className="text-lg">No results yet. Run optimization first.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {/* Material Usage Card */}
+                      <div className="bg-slate-800/60 backdrop-blur rounded-xl p-6 border border-slate-700">
+                        <h3 className="text-lg font-semibold mb-4 text-cyan-400">Material Usage</h3>
+                        <div className="space-y-3 text-sm">
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Total Bars Used</span>
+                            <span className="font-semibold text-white">{summary.totalBarsUsed}</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Unique Cutting Patterns</span>
+                            <span className="font-semibold text-cyan-300">{summary.uniquePatterns}</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Material Consumed</span>
+                            <span className="font-semibold text-white">{summary.totalMaterialConsumed.toFixed(0)} mm</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Used Length</span>
+                            <span className="font-semibold text-white">{summary.totalUsedLength.toFixed(0)} mm</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Total Scrap</span>
+                            <span className="font-semibold text-orange-400">{summary.totalScrap.toFixed(0)} mm</span>
+                          </div>
+                          <div className="flex justify-between py-1.5">
+                            <span className="text-slate-300">Reusable Remnants (&ge; {params.minScrap}mm)</span>
+                            <span className="font-semibold text-emerald-400">
+                              {summary.reusableRemnantsCount} bars ({summary.reusableRemnantsLength.toFixed(0)} mm)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Efficiency Metrics Card */}
+                      <div className="bg-slate-800/60 backdrop-blur rounded-xl p-6 border border-slate-700">
+                        <h3 className="text-lg font-semibold mb-4 text-cyan-400">Efficiency Metrics</h3>
+                        <div className="space-y-3 text-sm">
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Global Yield</span>
+                            <span className="font-semibold text-green-400">{summary.globalYield.toFixed(2)}%</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Average Utilization</span>
+                            <span className="font-semibold text-green-400">{summary.averageUtilization.toFixed(2)}%</span>
+                          </div>
+                          <div className="flex justify-between py-1.5 border-b border-slate-700/50">
+                            <span className="text-slate-300">Scrap Rate</span>
+                            <span className="font-semibold text-orange-400">{summary.scrapRate.toFixed(2)}%</span>
+                          </div>
+                          <div className="flex justify-between py-1.5">
+                            <span className="text-slate-300">Bars Below Min Scrap Threshold</span>
+                            <span className="font-semibold text-yellow-400">{summary.barsBelowThreshold}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Per-Profile & Stock-Length Consumption Breakdown */}
+                    <div className="bg-slate-800/60 backdrop-blur rounded-xl p-6 border border-slate-700">
+                      <h3 className="text-lg font-semibold mb-4 text-cyan-400">
+                        Stock Consumption Breakdown by Profile &amp; Length
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead className="bg-slate-900/60">
+                            <tr className="text-left text-slate-300 border-b border-slate-700">
+                              <th className="px-4 py-2.5 font-semibold">Profile</th>
+                              <th className="px-4 py-2.5 font-semibold">Stock Length (mm)</th>
+                              <th className="px-4 py-2.5 font-semibold text-center">Bars Consumed</th>
+                              <th className="px-4 py-2.5 font-semibold text-right">Material (mm)</th>
+                              <th className="px-4 py-2.5 font-semibold text-right">Used (mm)</th>
+                              <th className="px-4 py-2.5 font-semibold text-right">Scrap (mm)</th>
+                              <th className="px-4 py-2.5 font-semibold text-right">Yield %</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {summary.consumptionBreakdown.map((row, idx) => {
+                              const yieldPct = row.totalMaterial > 0 ? (row.totalUsed / row.totalMaterial) * 100 : 0;
+                              return (
+                                <tr key={idx} className="border-b border-slate-700/50">
+                                  <td className="px-4 py-2.5 font-medium text-white">{row.profile}</td>
+                                  <td className="px-4 py-2.5">{row.stockLength}</td>
+                                  <td className="px-4 py-2.5 text-center font-bold text-cyan-300">{row.barsUsed}</td>
+                                  <td className="px-4 py-2.5 text-right">{row.totalMaterial.toFixed(0)}</td>
+                                  <td className="px-4 py-2.5 text-right">{row.totalUsed.toFixed(0)}</td>
+                                  <td className="px-4 py-2.5 text-right text-orange-400">{row.totalScrap.toFixed(0)}</td>
+                                  <td className="px-4 py-2.5 text-right font-semibold text-green-400">
+                                    {yieldPct.toFixed(1)}%
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<CuttingOptimizerApp />);
+  </script>
+</body>
+</html>
